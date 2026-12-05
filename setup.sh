@@ -361,7 +361,7 @@ remove_existing_selkies() {
   # 5. Remove Selkies virtual environment, web assets, and proot-apps
   log "Removing /lsiopy, /usr/share/selkies, and /proot-apps..."
   sudo rm -rf /lsiopy /usr/share/selkies /proot-apps
-  rm -f "$HOME/.local/bin/proot" "$HOME/.local/bin/proot-apps" "$HOME/.local/bin/bwrap" "$HOME/.local/bin/jq" 2>/dev/null || true
+  rm -f "$HOME/.local/bin/proot" "$HOME/.local/bin/proot-apps" "$HOME/.local/bin/bwrap" "$HOME/.local/bin/jq" "$HOME/.local/bin/pa-install" 2>/dev/null || true
 
   # 6. Remove PulseAudio custom configuration
   sudo rm -f /etc/pulse/default.pa.d/selkies.pa
@@ -782,6 +782,10 @@ if [ -d "$SELKIES_ROOTFS/proot-apps" ]; then
   mkdir -p "$HOME/.local/bin"
   cp -a /proot-apps/* "$HOME/.local/bin/"
   chmod +x "$HOME/.local/bin/proot" "$HOME/.local/bin/proot-apps" "$HOME/.local/bin/jq" 2>/dev/null || true
+  if [ -f "$SCRIPT_DIR/pa-install" ]; then
+    cp -f "$SCRIPT_DIR/pa-install" "$HOME/.local/bin/pa-install"
+    chmod 755 "$HOME/.local/bin/pa-install"
+  fi
   ln -sfn proot "$HOME/.local/bin/bwrap"
   rm -f "$HOME/.local/bin/proot-bwrap"
   if ! grep -qsF 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc" 2>/dev/null; then

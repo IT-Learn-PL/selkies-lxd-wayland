@@ -361,6 +361,33 @@ else
     kwriteconfig6 --file "${HOME}/.config/baloofilerc" --group "Basic Settings" --key "Indexing-Enabled" false 2>/dev/null || true
   fi
 
+  if [ ! -f "${HOME}/.config/xdg-desktop-portal/portals.conf" ]; then
+    mkdir -p "${HOME}/.config/xdg-desktop-portal" 2>/dev/null || true
+    cat > "${HOME}/.config/xdg-desktop-portal/portals.conf" << 'PORTALS_CONF'
+[preferred]
+default=kde
+org.freedesktop.impl.portal.FileChooser=kde
+PORTALS_CONF
+  fi
+
+  GTK3_INI="${HOME}/.config/gtk-3.0/settings.ini"
+  mkdir -p "${HOME}/.config/gtk-3.0" 2>/dev/null || true
+  if [ ! -f "${GTK3_INI}" ]; then
+    cat > "${GTK3_INI}" << 'GTK3_CFG'
+[Settings]
+gtk-dialogs-use-header=0
+GTK3_CFG
+  elif ! grep -q "^gtk-dialogs-use-header=" "${GTK3_INI}" 2>/dev/null; then
+    if grep -q "^\[Settings\][[:space:]]*$" "${GTK3_INI}" 2>/dev/null; then
+      awk '
+        /^\[Settings\][[:space:]]*$/ && !done { print; print "gtk-dialogs-use-header=0"; done=1; next }
+        { print }
+      ' "${GTK3_INI}" > "${GTK3_INI}.tmp" && mv "${GTK3_INI}.tmp" "${GTK3_INI}"
+    else
+      printf '\n[Settings]\ngtk-dialogs-use-header=0\n' >> "${GTK3_INI}"
+    fi
+  fi
+
   # Permissive clipboard rules for wl-clipboard
   KWIN_RULES_FILE="${HOME}/.config/kwinrulesrc"
   RULE_DESC="wl-clipboard support"
@@ -402,6 +429,7 @@ else
   export DISPLAY=:1
   export MOZ_ENABLE_WAYLAND=1
   export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
+  export GTK_USE_PORTAL=1
 
   if [ -n "$KWIN_COMPOSE" ]; then
     export KWIN_COMPOSE
@@ -508,6 +536,13 @@ command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-act
 if [ "${DESKTOP_ENV_LOWER}" != "xfce" ] && [ "${DESKTOP_ENV_LOWER}" != "sway" ]; then
   command -v kcminit_startup >/dev/null 2>&1 && kcminit_startup 2>/dev/null || true
   command -v kded6 >/dev/null 2>&1 && kded6 &
+  if [ -x /usr/libexec/xdg-desktop-portal-kde ] && ! pgrep -u "$(id -u)" -f '/xdg-desktop-portal-kde' >/dev/null 2>&1; then
+    /usr/libexec/xdg-desktop-portal-kde &
+    sleep 0.5
+  fi
+  if [ -x /usr/libexec/xdg-desktop-portal ] && ! pgrep -u "$(id -u)" -f '/xdg-desktop-portal($| )' >/dev/null 2>&1; then
+    /usr/libexec/xdg-desktop-portal &
+  fi
 fi
 
 # Notification daemon and wallpaper for Sway

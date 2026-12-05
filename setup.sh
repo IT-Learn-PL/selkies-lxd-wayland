@@ -593,6 +593,11 @@ if [ "$ARCH" = "x86_64" ]; then
   fi
 fi
 
+KDE_PORTAL_PACKAGES=(
+  xdg-desktop-portal xdg-desktop-portal-kde kdialog plasma-integration
+  breeze-gtk-theme kde-config-gtk-style adwaita-icon-theme
+)
+
 if [ "$SELKIES_ONLY" = "1" ]; then
   echo "--- Selkies-only mode: skipping desktop environment packages (using existing $DESKTOP_ENV) ---"
   if [ "$DESKTOP_ENV" = "xfce" ]; then
@@ -600,7 +605,7 @@ if [ "$SELKIES_ONLY" = "1" ]; then
   elif [ "$DESKTOP_ENV" = "sway" ]; then
     DE_PACKAGES=(sway)
   else
-    DE_PACKAGES=(kwin-wayland qt6-wayland)
+    DE_PACKAGES=(kwin-wayland qt6-wayland "${KDE_PORTAL_PACKAGES[@]}")
   fi
 else
   if [ "$DESKTOP_ENV" = "xfce" ]; then
@@ -628,13 +633,13 @@ else
       # Ubuntu: plasma-welcome does not exist as a separate package; skip exclusion marker
       DE_PACKAGES=(
         kde-plasma-desktop kwin-wayland qt6-wayland polkit-kde-agent-1 libkf6config-bin libkf6service-bin
-        plasma-nm-
+        "${KDE_PORTAL_PACKAGES[@]}" plasma-nm-
       )
     else
       # Exclude plasma-nm and plasma-welcome (marked with trailing '-') from kde-plasma-desktop recommendations
       DE_PACKAGES=(
         kde-plasma-desktop kwin-wayland qt6-wayland polkit-kde-agent-1 libkf6config-bin libkf6service-bin
-        plasma-nm- plasma-welcome-
+        "${KDE_PORTAL_PACKAGES[@]}" plasma-nm- plasma-welcome-
       )
     fi
   fi

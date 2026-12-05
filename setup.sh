@@ -572,7 +572,7 @@ fi
 sudo apt update
 
 COMMON_PACKAGES=(
-  acl curl git libepoxy0 libnginx-mod-http-fancyindex locales-all nginx pipx pulseaudio pulseaudio-utils ssl-cert unzip
+  acl curl git libepoxy0 libnginx-mod-http-fancyindex locales locales-all nginx pipx pulseaudio pulseaudio-utils ssl-cert unzip
   x11-xkb-utils xcvt xdotool xclip xsel xwayland
   at-spi2-core dbus-user-session wl-clipboard python3 python3-pip
   python3-gi python3-gi-cairo gir1.2-atspi-2.0 gir1.2-gtk-3.0 foot
@@ -642,6 +642,21 @@ fi
 
 sudo DEBIAN_FRONTEND=noninteractive apt install -yq "${COMMON_PACKAGES[@]}" "${ARCH_PACKAGES[@]}" "${DE_PACKAGES[@]}"
 sudo apt clean
+
+# Ensure pl_PL.UTF-8 UTF-8 locale is enabled and generated
+echo "--- Configuring pl_PL.UTF-8 locale ---"
+if [ -f /etc/locale.gen ]; then
+  if grep -qE '^[[:space:]]*#?[[:space:]]*pl_PL\.UTF-8[[:space:]]+UTF-8' /etc/locale.gen; then
+    sudo sed -i -E 's/^[[:space:]]*#[[:space:]]*(pl_PL\.UTF-8[[:space:]]+UTF-8)/\1/' /etc/locale.gen
+  else
+    echo 'pl_PL.UTF-8 UTF-8' | sudo tee -a /etc/locale.gen > /dev/null
+  fi
+else
+  echo 'pl_PL.UTF-8 UTF-8' | sudo tee /etc/locale.gen > /dev/null
+fi
+if command -v locale-gen >/dev/null 2>&1; then
+  sudo locale-gen
+fi
 
 # After dbus-user-session is installed: make sure the user session works
 if [ "$PACKAGES_ONLY" = "1" ]; then
@@ -844,7 +859,7 @@ if [ ! -f ~/.config/selkies/selkies.env ]; then
   echo "[OK] Created ~/.config/selkies/selkies.env"
   # In update mode: restore custom settings from backup if present and not overridden
   if [ -f ~/.config/selkies/selkies.env.bak ]; then
-    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT; do
+    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL; do
       old_val=$(grep "^${var}=" ~/.config/selkies/selkies.env.bak 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)
       if [ -n "$old_val" ] && [ "$old_val" != '""' ] && [ -z "${!var:-}" ]; then
         sed -i "s|^${var}=.*|${var}=${old_val}|" ~/.config/selkies/selkies.env
@@ -898,7 +913,11 @@ for cfg_line in \
     "SELKIES_COMPUTER_USE_BIND=5000" \
     "SELKIES_APP_WAYLAND_DISPLAY=wayland-0" \
     "SELKIES_COMMAND_ENABLED=true" \
-    "SELKIES_ENABLE_DUAL_MODE=false"; do
+    "SELKIES_ENABLE_DUAL_MODE=false" \
+    "XKB_DEFAULT_LAYOUT=pl" \
+    "XKB_DEFAULT_MODEL=pc105" \
+    "LANG=pl_PL.UTF-8" \
+    "LC_ALL=pl_PL.UTF-8"; do
   cfg_key="${cfg_line%%=*}"
   if ! grep -q "^${cfg_key}=" ~/.config/selkies/selkies.env; then
     echo "$cfg_line" >> ~/.config/selkies/selkies.env

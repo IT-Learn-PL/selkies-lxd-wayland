@@ -11,6 +11,18 @@ if [ -f "${HOME}/.config/selkies/selkies.env" ]; then
   set +a
 fi
 
+# Default keyboard layout and UTF-8 locale (overridable via selkies.env)
+export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-pl}"
+export XKB_DEFAULT_MODEL="${XKB_DEFAULT_MODEL:-pc105}"
+export LANG="${LANG:-pl_PL.UTF-8}"
+export LC_ALL="${LC_ALL:-pl_PL.UTF-8}"
+if [ -n "${XKB_DEFAULT_VARIANT:-}" ]; then
+  export XKB_DEFAULT_VARIANT
+fi
+if [ -n "${XKB_DEFAULT_OPTIONS:-}" ]; then
+  export XKB_DEFAULT_OPTIONS
+fi
+
 # 1. Re-exec within a private D-Bus session if not already in one
 if [ -z "${SELKIES_DBUS_SESSION}" ]; then
   export SELKIES_DBUS_SESSION=1
@@ -101,6 +113,15 @@ if [ "${DESKTOP_ENV_LOWER}" = "xfce" ]; then
   fi
   if [ ! -f "${HOME}/.config/xfce4/labwc/environment" ] && [ -f /usr/share/xfce4/labwc/labwc-environment ]; then
     cp -p /usr/share/xfce4/labwc/labwc-environment "${HOME}/.config/xfce4/labwc/environment" 2>/dev/null || true
+  fi
+  LABWC_ENV="${HOME}/.config/xfce4/labwc/environment"
+  touch "${LABWC_ENV}" 2>/dev/null || true
+  if [ -f "${LABWC_ENV}" ]; then
+    for xkb_var in XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS; do
+      if [ -n "${!xkb_var:-}" ] && ! grep -q "^${xkb_var}=" "${LABWC_ENV}"; then
+        echo "${xkb_var}=${!xkb_var}" >> "${LABWC_ENV}"
+      fi
+    done
   fi
 
   # XFCE Wayland session environment
@@ -268,6 +289,23 @@ bar {
 }
 SWAY_CFG
     fi
+    # Ensure keyboard layout from XKB_DEFAULT_LAYOUT is configured unless already present
+    if [ -f "${HOME}/.config/sway/config" ] \
+       && ! grep -qE '^[[:space:]]*xkb_layout[[:space:]]' "${HOME}/.config/sway/config" \
+       && ! grep -qE '^[[:space:]]*input[[:space:]]+("type:keyboard"|type:keyboard)[[:space:]]*\{' "${HOME}/.config/sway/config"; then
+      {
+        printf '\ninput "type:keyboard" {\n'
+        printf '    xkb_layout "%s"\n' "${XKB_DEFAULT_LAYOUT}"
+        printf '    xkb_model "%s"\n' "${XKB_DEFAULT_MODEL}"
+        if [ -n "${XKB_DEFAULT_VARIANT:-}" ]; then
+          printf '    xkb_variant "%s"\n' "${XKB_DEFAULT_VARIANT}"
+        fi
+        if [ -n "${XKB_DEFAULT_OPTIONS:-}" ]; then
+          printf '    xkb_options "%s"\n' "${XKB_DEFAULT_OPTIONS}"
+        fi
+        printf '}\n'
+      } >> "${HOME}/.config/sway/config"
+    fi
   fi
 
   # Sway Wayland session environment
@@ -303,6 +341,20 @@ else
 
   if [ ! -f "${HOME}/.config/kscreenlockerrc" ]; then
     kwriteconfig6 --file "${HOME}/.config/kscreenlockerrc" --group Daemon --key Autolock false 2>/dev/null || true
+  fi
+
+  if [ ! -f "${HOME}/.config/kxkbrc" ] || ! grep -q "^LayoutList=" "${HOME}/.config/kxkbrc" 2>/dev/null; then
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+      kwriteconfig6 --file "${HOME}/.config/kxkbrc" --group Layout --key LayoutList "${XKB_DEFAULT_LAYOUT}" 2>/dev/null || true
+      kwriteconfig6 --file "${HOME}/.config/kxkbrc" --group Layout --key Model "${XKB_DEFAULT_MODEL}" 2>/dev/null || true
+      kwriteconfig6 --file "${HOME}/.config/kxkbrc" --group Layout --key Use --type bool true 2>/dev/null || true
+      if [ -n "${XKB_DEFAULT_VARIANT:-}" ]; then
+        kwriteconfig6 --file "${HOME}/.config/kxkbrc" --group Layout --key VariantList "${XKB_DEFAULT_VARIANT}" 2>/dev/null || true
+      fi
+      if [ -n "${XKB_DEFAULT_OPTIONS:-}" ]; then
+        kwriteconfig6 --file "${HOME}/.config/kxkbrc" --group Layout --key Options "${XKB_DEFAULT_OPTIONS}" 2>/dev/null || true
+      fi
+    fi
   fi
 
   if [ ! -f "${HOME}/.config/baloofilerc" ]; then

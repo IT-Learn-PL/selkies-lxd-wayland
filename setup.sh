@@ -146,7 +146,7 @@ reexec_as_user_if_root() {
   local envs="" v
   for v in DESKTOP_ENV INSTALL_CHROME CHROME_EXTRA_FLAGS PASSWORD CUSTOM_PORT CUSTOM_HTTPS_PORT CUSTOM_WS_PORT SUBFOLDER DASHBOARD \
            DISABLE_IPV6 SELKIES_FILE_TRANSFERS HARDEN_DESKTOP PELORUS SELKIES_IMAGE SERVICES_ONLY PACKAGES_ONLY SELKIES_ONLY SKIP_CLEANUP \
-           TITLE SELKIES_UI_TITLE; do
+           TITLE SELKIES_UI_TITLE KWIN_COMPOSE; do
     [ -n "${!v:-}" ] && envs+=" $(printf '%s=%q' "$v" "${!v}")"
   done
   local args=""
@@ -231,6 +231,63 @@ What to check:
 EOF
   [ "$mode" = "hard" ] && exit 1
   return 1
+}
+
+# ==============================================================================
+# GPU detection helpers (NVIDIA / DRM render nodes)
+# ==============================================================================
+has_nvidia_gpu() {
+  [ -e /dev/nvidia0 ] || [ -e /dev/nvidiactl ] || command -v nvidia-smi >/dev/null 2>&1
+}
+
+has_nvidia_devices() {
+  local dev
+  shopt -s nullglob
+  for dev in /dev/nvidia*; do
+    if [ -e "$dev" ]; then
+      shopt -u nullglob
+      return 0
+    fi
+  done
+  shopt -u nullglob
+  return 1
+}
+
+has_nvidia_userspace() {
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+    return 0
+  fi
+  local ldconfig_bin="" p
+  ldconfig_bin="$(command -v ldconfig 2>/dev/null || true)"
+  if [ -z "$ldconfig_bin" ]; then
+    for p in /usr/sbin/ldconfig /sbin/ldconfig; do
+      if [ -x "$p" ]; then
+        ldconfig_bin="$p"
+        break
+      fi
+    done
+  fi
+  if [ -n "$ldconfig_bin" ] && "$ldconfig_bin" -p 2>/dev/null | grep -q 'libEGL_nvidia\.so\.0'; then
+    return 0
+  fi
+  return 1
+}
+
+has_dri_render_node() {
+  local dev
+  shopt -s nullglob
+  for dev in /dev/dri/renderD*; do
+    if [ -e "$dev" ]; then
+      shopt -u nullglob
+      return 0
+    fi
+  done
+  shopt -u nullglob
+  return 1
+}
+
+has_working_gpu() {
+  (has_nvidia_devices && has_nvidia_userspace) || has_dri_render_node
 }
 
 # ==============================================================================
@@ -592,6 +649,19 @@ if [ "$ARCH" = "x86_64" ]; then
       vainfo libva2 libva-drm2 libva-wayland2 mesa-va-drivers intel-media-va-driver
     )
   fi
+
+  if has_nvidia_gpu; then
+    # Install only EGL/GBM/Wayland userspace glue; never install full apt NVIDIA driver packages
+    # (nvidia-driver, libnvidia-encode1, nvidia-vulkan-icd, etc.) to avoid host driver version mismatches.
+    log "NVIDIA GPU detected on x86_64 - adding EGL/Wayland userspace packages."
+    ARCH_PACKAGES+=(libegl1 libgbm1 libgles2 libnvidia-egl-wayland1)
+    if apt-cache show libnvidia-egl-gbm1 >/dev/null 2>&1; then
+      ARCH_PACKAGES+=(libnvidia-egl-gbm1)
+    else
+      warn "Package 'libnvidia-egl-gbm1' is not available in configured APT repositories."
+      warn "Enable the 'contrib' component (e.g. on Debian) and install 'libnvidia-egl-gbm1' for full Wayland Zero-copy support."
+    fi
+  fi
 fi
 
 KDE_PORTAL_PACKAGES=(
@@ -718,6 +788,22 @@ verify_dri_groups() {
   fi
 }
 verify_dri_groups
+
+verify_nvidia_userspace() {
+  if ! has_nvidia_devices; then
+    return 0
+  fi
+
+  if has_nvidia_userspace; then
+    echo "[OK] NVIDIA userspace libraries detected"
+  else
+    warn "NVIDIA device nodes (/dev/nvidia*) detected, but NVIDIA userspace libraries are missing (typical for a fresh Proxmox LXC)."
+    warn "  On the Proxmox host: ensure 'options nvidia-drm modeset=1' is enabled and pass both /dev/nvidia* and /dev/dri/* into the container."
+    warn "  Inside the LXC container: install the exact same driver version as on the host with:"
+    warn "    NVIDIA-Linux-x86_64-<HOST_VERSION>.run --no-kernel-module --no-x-check --silent"
+  fi
+}
+verify_nvidia_userspace
 
 # Early exit for --packages-only mode
 if [ "$PACKAGES_ONLY" = "1" ]; then
@@ -879,7 +965,9 @@ LXC_TITLE="$(hostname -s 2>/dev/null || true)"
 [ -z "$LXC_TITLE" ] && LXC_TITLE="Selkies"
 export LXC_TITLE
 
+created_selkies_env=0
 if [ ! -f ~/.config/selkies/selkies.env ]; then
+  created_selkies_env=1
   cp selkies.env ~/.config/selkies/selkies.env
   echo "[OK] Created ~/.config/selkies/selkies.env"
   init_title="${TITLE:-$LXC_TITLE}"
@@ -890,7 +978,7 @@ if [ ! -f ~/.config/selkies/selkies.env ]; then
   sed -i "s|^SELKIES_UI_TITLE=.*|SELKIES_UI_TITLE=\"${init_ui_title_sed}\"|" ~/.config/selkies/selkies.env
   # In update mode: restore custom settings from backup if present and not overridden
   if [ -f ~/.config/selkies/selkies.env.bak ]; then
-    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL TITLE SELKIES_UI_TITLE; do
+    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL TITLE SELKIES_UI_TITLE KWIN_COMPOSE; do
       old_val=$(grep "^${var}=" ~/.config/selkies/selkies.env.bak 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)
       if [ -n "$old_val" ] && [ "$old_val" != '""' ] && [ "$old_val" != "''" ] && [ -z "${!var:-}" ]; then
         if [ "$var" = "TITLE" ] || [ "$var" = "SELKIES_UI_TITLE" ]; then
@@ -906,6 +994,39 @@ if [ ! -f ~/.config/selkies/selkies.env ]; then
         sed -i "s|^${var}=.*|${var}=${old_val_sed}|" ~/.config/selkies/selkies.env
       fi
     done
+  fi
+fi
+
+# Auto-select KWIN_COMPOSE=O2 when a working GPU is detected (unless user overrode it or had it in selkies.env.bak)
+# Do not force GBM_BACKEND=nvidia-drm so Incus setups without /dev/dri keep working.
+bak_kwin_compose=""
+if [ -f ~/.config/selkies/selkies.env.bak ]; then
+  bak_kwin_compose=$(grep "^KWIN_COMPOSE=" ~/.config/selkies/selkies.env.bak 2>/dev/null | cut -d= -f2- | tr -d ' "\r' || true)
+fi
+
+desired_kwin_compose=""
+if [ -n "${KWIN_COMPOSE:-}" ]; then
+  desired_kwin_compose="$KWIN_COMPOSE"
+elif [ "$created_selkies_env" = "1" ] && [ -z "$bak_kwin_compose" ]; then
+  if has_working_gpu; then
+    desired_kwin_compose="O2"
+    echo "[OK] Working GPU detected - setting KWIN_COMPOSE=O2 in ~/.config/selkies/selkies.env"
+  fi
+elif ! grep -q "^KWIN_COMPOSE=" ~/.config/selkies/selkies.env; then
+  if has_working_gpu; then
+    desired_kwin_compose="O2"
+    echo "[OK] Working GPU detected - setting KWIN_COMPOSE=O2 in ~/.config/selkies/selkies.env"
+  else
+    desired_kwin_compose="Q"
+  fi
+fi
+
+if [ -n "$desired_kwin_compose" ]; then
+  kwin_compose_sed=$(printf '%s' "$desired_kwin_compose" | sed 's/[&|\\]/\\&/g')
+  if grep -q "^KWIN_COMPOSE=" ~/.config/selkies/selkies.env; then
+    sed -i "s|^KWIN_COMPOSE=.*|KWIN_COMPOSE=${kwin_compose_sed}|" ~/.config/selkies/selkies.env
+  else
+    echo "KWIN_COMPOSE=${desired_kwin_compose}" >> ~/.config/selkies/selkies.env
   fi
 fi
 

@@ -347,7 +347,7 @@ Pelorus agent runtime settings can also be modified in `/config/agent/config.tom
 1. Access the desktop and Pelorus strictly through Nginx over HTTPS (`https://<container_ip>:3001/` and `https://<container_ip>:3001/pelorus/`).
 2. Secure web access with HTTP Basic Authentication during setup:
    ```bash
-   PASSWORD="YourStrongPassword" bash setup.sh
+   PASSWORD='YourStrongPassword' bash setup.sh
    ```
 3. Secure LLM provider credentials stored in `/config/agent/config.toml` by maintaining strict file permissions (`chmod 600`).
 

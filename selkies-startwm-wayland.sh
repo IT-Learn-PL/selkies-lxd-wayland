@@ -23,6 +23,12 @@ if [ -n "${XKB_DEFAULT_OPTIONS:-}" ]; then
   export XKB_DEFAULT_OPTIONS
 fi
 
+# Dynamic browser tab / UI title fallback from container hostname
+_HOST_TITLE="$(hostname -s 2>/dev/null || true)"
+export TITLE="${TITLE:-${_HOST_TITLE:-Selkies}}"
+export SELKIES_UI_TITLE="${SELKIES_UI_TITLE:-$TITLE}"
+unset _HOST_TITLE
+
 # 1. Re-exec within a private D-Bus session if not already in one
 if [ -z "${SELKIES_DBUS_SESSION}" ]; then
   export SELKIES_DBUS_SESSION=1

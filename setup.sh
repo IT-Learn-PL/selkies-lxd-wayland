@@ -145,7 +145,8 @@ reexec_as_user_if_root() {
 
   local envs="" v
   for v in DESKTOP_ENV INSTALL_CHROME CHROME_EXTRA_FLAGS PASSWORD CUSTOM_PORT CUSTOM_HTTPS_PORT CUSTOM_WS_PORT SUBFOLDER DASHBOARD \
-           DISABLE_IPV6 SELKIES_FILE_TRANSFERS HARDEN_DESKTOP PELORUS SELKIES_IMAGE SERVICES_ONLY PACKAGES_ONLY SELKIES_ONLY SKIP_CLEANUP; do
+           DISABLE_IPV6 SELKIES_FILE_TRANSFERS HARDEN_DESKTOP PELORUS SELKIES_IMAGE SERVICES_ONLY PACKAGES_ONLY SELKIES_ONLY SKIP_CLEANUP \
+           TITLE SELKIES_UI_TITLE; do
     [ -n "${!v:-}" ] && envs+=" $(printf '%s=%q' "$v" "${!v}")"
   done
   local args=""
@@ -874,14 +875,27 @@ sudo cp kwin-xwayland.py /usr/local/bin/kwin-xwayland.py
 sudo chmod 755 /usr/local/bin/kwin-xwayland.py
 
 # 13. Install or update environment file selkies.env
+LXC_TITLE="$(hostname -s 2>/dev/null || true)"
+[ -z "$LXC_TITLE" ] && LXC_TITLE="Selkies"
+export LXC_TITLE
+
 if [ ! -f ~/.config/selkies/selkies.env ]; then
   cp selkies.env ~/.config/selkies/selkies.env
   echo "[OK] Created ~/.config/selkies/selkies.env"
+  init_title="${TITLE:-$LXC_TITLE}"
+  init_ui_title="${SELKIES_UI_TITLE:-$LXC_TITLE}"
+  init_title_sed=$(printf '%s' "$init_title" | sed 's/[&|\\]/\\&/g')
+  init_ui_title_sed=$(printf '%s' "$init_ui_title" | sed 's/[&|\\]/\\&/g')
+  sed -i "s|^TITLE=.*|TITLE=\"${init_title_sed}\"|" ~/.config/selkies/selkies.env
+  sed -i "s|^SELKIES_UI_TITLE=.*|SELKIES_UI_TITLE=\"${init_ui_title_sed}\"|" ~/.config/selkies/selkies.env
   # In update mode: restore custom settings from backup if present and not overridden
   if [ -f ~/.config/selkies/selkies.env.bak ]; then
-    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL; do
+    for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL TITLE SELKIES_UI_TITLE; do
       old_val=$(grep "^${var}=" ~/.config/selkies/selkies.env.bak 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)
       if [ -n "$old_val" ] && [ "$old_val" != '""' ] && [ -z "${!var:-}" ]; then
+        if { [ "$var" = "TITLE" ] || [ "$var" = "SELKIES_UI_TITLE" ]; } && { [ "$old_val" = "Selkies" ] || [ "$old_val" = '"Selkies"' ]; }; then
+          continue
+        fi
         sed -i "s|^${var}=.*|${var}=${old_val}|" ~/.config/selkies/selkies.env
       fi
     done
@@ -892,24 +906,14 @@ fi
 sed -i '/^DESKTOP_ENVIRONMENT=/d' ~/.config/selkies/selkies.env
 echo "DESKTOP_ENVIRONMENT=$DESKTOP_ENV" >> ~/.config/selkies/selkies.env
 
-# Build a human-readable OS prefix for the window title
-if [ "$DISTRO" = "ubuntu" ]; then
-  OS_TITLE_PREFIX="Ubuntu-26.04"
-else
-  OS_TITLE_PREFIX="Debian-13"
-fi
-
 if [ "$DESKTOP_ENV" = "xfce" ]; then
   sed -i '/^PELORUS_ENVIRONMENT=/d' ~/.config/selkies/selkies.env
   echo 'PELORUS_ENVIRONMENT="XFCE Desktop (Linux)"' >> ~/.config/selkies/selkies.env
-  sed -i "s/^TITLE=.*/TITLE=\"${OS_TITLE_PREFIX} (XFCE)\"/" ~/.config/selkies/selkies.env
 elif [ "$DESKTOP_ENV" = "sway" ]; then
   sed -i '/^PELORUS_ENVIRONMENT=/d' ~/.config/selkies/selkies.env
-  sed -i "s/^TITLE=.*/TITLE=\"${OS_TITLE_PREFIX} (Sway)\"/" ~/.config/selkies/selkies.env
 else
   sed -i '/^PELORUS_ENVIRONMENT=/d' ~/.config/selkies/selkies.env
   echo 'PELORUS_ENVIRONMENT="KDE Plasma Desktop (Linux)"' >> ~/.config/selkies/selkies.env
-  sed -i "s/^TITLE=.*/TITLE=\"${OS_TITLE_PREFIX} (KDE)\"/" ~/.config/selkies/selkies.env
 fi
 
 # Pelorus on/off. Disabled for Sway (no window backend for it); otherwise on unless the user passed PELORUS=...
@@ -944,6 +948,15 @@ for cfg_line in \
   fi
 done
 
+lxc_title_sed=$(printf '%s' "$LXC_TITLE" | sed 's/[&|\\]/\\&/g')
+for title_key in TITLE SELKIES_UI_TITLE; do
+  if ! grep -q "^${title_key}=" ~/.config/selkies/selkies.env; then
+    echo "${title_key}=\"${LXC_TITLE}\"" >> ~/.config/selkies/selkies.env
+  elif grep -qE "^${title_key}=\"?\"?\$" ~/.config/selkies/selkies.env; then
+    sed -i "s|^${title_key}=.*|${title_key}=\"${lxc_title_sed}\"|" ~/.config/selkies/selkies.env
+  fi
+done
+
 # Generate PIXELFLUX_CU_TOKEN if missing or empty (required by Pixelflux 2.2+ and Pelorus 0.2.4+)
 current_cu_token=$(grep "^PIXELFLUX_CU_TOKEN=" ~/.config/selkies/selkies.env 2>/dev/null | cut -d= -f2- | tr -d ' "\r' || true)
 if [ -z "$current_cu_token" ]; then
@@ -975,8 +988,11 @@ echo "[OK] PipeWire masked - PulseAudio remains the only sound server."
 # 16. Run Nginx and Selkies initialization scripts
 echo "--- Initializing Nginx and Selkies configuration ---"
 export CUSTOM_WS_PORT="${CUSTOM_WS_PORT:-8082}"
-sudo --preserve-env=PASSWORD,CUSTOM_PORT,CUSTOM_HTTPS_PORT,CUSTOM_WS_PORT,SUBFOLDER,DASHBOARD,DISABLE_IPV6,SELKIES_FILE_TRANSFERS,HARDEN_DESKTOP,PELORUS,SELKIES_ROOTFS,SELKIES_IMAGE,SELKIES_TAG bash 01-init-nginx.sh
-sudo bash 02-init-selkies-config.sh
+configured_title=$(grep "^TITLE=" ~/.config/selkies/selkies.env 2>/dev/null | cut -d= -f2- | tr -d '"\r' || true)
+[ -n "$configured_title" ] && LXC_TITLE="$configured_title"
+export LXC_TITLE
+sudo --preserve-env=PASSWORD,CUSTOM_PORT,CUSTOM_HTTPS_PORT,CUSTOM_WS_PORT,SUBFOLDER,DASHBOARD,DISABLE_IPV6,SELKIES_FILE_TRANSFERS,HARDEN_DESKTOP,PELORUS,SELKIES_ROOTFS,SELKIES_IMAGE,SELKIES_TAG,LXC_TITLE bash 01-init-nginx.sh
+sudo --preserve-env=LXC_TITLE bash 02-init-selkies-config.sh
 
 # 17. Remove temporary udocker container and image
 udocker rm selkies_tmp 2>/dev/null || true

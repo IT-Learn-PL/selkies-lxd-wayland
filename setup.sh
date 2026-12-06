@@ -145,7 +145,7 @@ reexec_as_user_if_root() {
 
   local envs="" v
   for v in DESKTOP_ENV INSTALL_CHROME CHROME_EXTRA_FLAGS PASSWORD CUSTOM_PORT CUSTOM_HTTPS_PORT CUSTOM_WS_PORT SUBFOLDER DASHBOARD \
-           DISABLE_IPV6 SELKIES_FILE_TRANSFERS HARDEN_DESKTOP PELORUS SELKIES_IMAGE SERVICES_ONLY PACKAGES_ONLY SELKIES_ONLY SKIP_CLEANUP \
+           DISABLE_IPV6 SELKIES_FILE_TRANSFERS HARDEN_DESKTOP PELORUS SELKIES_IMAGE KEEP_SELKIES_IMAGE SERVICES_ONLY PACKAGES_ONLY SELKIES_ONLY SKIP_CLEANUP \
            TITLE SELKIES_UI_TITLE KWIN_COMPOSE; do
     [ -n "${!v:-}" ] && envs+=" $(printf '%s=%q' "$v" "${!v}")"
   done
@@ -818,6 +818,30 @@ if [ "$PACKAGES_ONLY" = "1" ]; then
 fi
 
 # 8. Pull and extract Selkies components via udocker
+KEEP_SELKIES_IMAGE="${KEEP_SELKIES_IMAGE:-}"
+if [ "${SKIP_CLEANUP:-0}" = "1" ]; then
+  KEEP_SELKIES_IMAGE="${KEEP_SELKIES_IMAGE:-1}"
+elif [ -z "$KEEP_SELKIES_IMAGE" ]; then
+  if [ -t 0 ]; then
+    echo "--------------------------------------------------"
+    echo "Keep the downloaded Selkies udocker image after installation for future re-runs?"
+    echo "--------------------------------------------------"
+    read -rp "Keep Selkies image in udocker? [y/N]: " keep_img_choice || keep_img_choice=""
+    case "${keep_img_choice,,}" in
+      y|yes|1|true) KEEP_SELKIES_IMAGE=1 ;;
+      *)            KEEP_SELKIES_IMAGE=0 ;;
+    esac
+  else
+    KEEP_SELKIES_IMAGE=0
+  fi
+fi
+
+case "${KEEP_SELKIES_IMAGE,,}" in
+  y|yes|1|true) KEEP_SELKIES_IMAGE=1 ;;
+  *)            KEEP_SELKIES_IMAGE=0 ;;
+esac
+echo "[OK] Keep Selkies udocker image: $([ "$KEEP_SELKIES_IMAGE" = "1" ] && echo "yes" || echo "no") (KEEP_SELKIES_IMAGE=$KEEP_SELKIES_IMAGE)"
+
 echo "--- Pulling Selkies image via udocker ---"
 pipx install udocker 2>/dev/null || pipx upgrade udocker 2>/dev/null || true
 # Select the appropriate LinuxServer.io Selkies base image for the detected OS
@@ -831,8 +855,21 @@ if [ -z "${SELKIES_IMAGE:-}" ]; then
   fi
 fi
 export SELKIES_TAG="${SELKIES_IMAGE#*:}"
-udocker pull "$SELKIES_IMAGE"
-udocker create --name=selkies_tmp "$SELKIES_IMAGE"
+
+if udocker images 2>/dev/null | awk -v img="$SELKIES_IMAGE" '$1 == img { found=1 } END { exit !found }'; then
+  echo "[INFO] Selkies image already present locally in udocker: $SELKIES_IMAGE (skipping pull)."
+  udocker rm selkies_tmp 2>/dev/null || true
+  if ! udocker create --name=selkies_tmp "$SELKIES_IMAGE"; then
+    warn "Failed to create container from local udocker image - re-pulling $SELKIES_IMAGE..."
+    udocker pull "$SELKIES_IMAGE"
+    udocker rm selkies_tmp 2>/dev/null || true
+    udocker create --name=selkies_tmp "$SELKIES_IMAGE"
+  fi
+else
+  udocker pull "$SELKIES_IMAGE"
+  udocker rm selkies_tmp 2>/dev/null || true
+  udocker create --name=selkies_tmp "$SELKIES_IMAGE"
+fi
 
 export SELKIES_ROOTFS="$(find ~/.udocker -name selkies_input_interposer.so | sed 's|/usr/lib/selkies_input_interposer.so||' | head -n 1)"
 if [ -z "$SELKIES_ROOTFS" ] || [ ! -d "$SELKIES_ROOTFS" ]; then
@@ -1122,9 +1159,19 @@ export LXC_TITLE
 sudo --preserve-env=PASSWORD,CUSTOM_PORT,CUSTOM_HTTPS_PORT,CUSTOM_WS_PORT,SUBFOLDER,DASHBOARD,DISABLE_IPV6,SELKIES_FILE_TRANSFERS,HARDEN_DESKTOP,PELORUS,SELKIES_ROOTFS,SELKIES_IMAGE,SELKIES_TAG,LXC_TITLE bash 01-init-nginx.sh
 sudo --preserve-env=LXC_TITLE bash 02-init-selkies-config.sh
 
-# 17. Remove temporary udocker container and image
+# 17. Remove temporary udocker container and (unless kept) image + unused layers
 udocker rm selkies_tmp 2>/dev/null || true
-udocker rmi "$SELKIES_IMAGE" 2>/dev/null || true
+if [ "${KEEP_SELKIES_IMAGE:-0}" != "1" ] && [ "${SKIP_CLEANUP:-0}" != "1" ]; then
+  log "Removing Selkies udocker image and unused layers..."
+  udocker rmi "$SELKIES_IMAGE" 2>/dev/null || true
+  rm -rf ~/.udocker/tmp/* 2>/dev/null || true
+  if udocker images 2>/dev/null | awk 'NR>1 && $1 != "" { found=1 } END { exit found }' \
+     && udocker ps 2>/dev/null | awk 'NR>1 && $1 != "" { found=1 } END { exit found }'; then
+    rm -rf ~/.udocker/layers/* ~/.udocker/repos/* 2>/dev/null || true
+  fi
+else
+  log "Keeping Selkies udocker image ($SELKIES_IMAGE) for future runs."
+fi
 
 # 17b. Optional Google Chrome installation via install-chrome.sh
 if [ "${INSTALL_CHROME:-no}" = "yes" ]; then

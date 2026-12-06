@@ -855,6 +855,17 @@ sudo tee /etc/tmpfiles.d/x11-unix.conf > /dev/null <<EOF
 d /tmp/.X11-unix 1777 root root -
 EOF
 
+# Disable KWallet by default on KDE (can still be re-enabled manually via kwalletmanager)
+if [ "$DESKTOP_ENV" = "kde" ] && [ ! -f /etc/xdg/kwalletrc ]; then
+  sudo mkdir -p /etc/xdg
+  sudo tee /etc/xdg/kwalletrc > /dev/null << 'EOF'
+[Wallet]
+Enabled=false
+First Use=false
+EOF
+  echo "[OK] Disabled KWallet by default in /etc/xdg/kwalletrc"
+fi
+
 # 12. Install session scripts to /usr/local/bin
 echo "--- Installing Wayland session scripts ---"
 sudo cp selkies-startwm-wayland.sh /usr/local/bin/selkies-startwm-wayland.sh

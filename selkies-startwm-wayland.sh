@@ -361,6 +361,11 @@ else
     kwriteconfig6 --file "${HOME}/.config/baloofilerc" --group "Basic Settings" --key "Indexing-Enabled" false 2>/dev/null || true
   fi
 
+  if [ ! -f "${HOME}/.config/kwalletrc" ]; then
+    kwriteconfig6 --file "${HOME}/.config/kwalletrc" --group Wallet --key Enabled --type bool false 2>/dev/null || true
+    kwriteconfig6 --file "${HOME}/.config/kwalletrc" --group Wallet --key "First Use" --type bool false 2>/dev/null || true
+  fi
+
   if [ ! -f "${HOME}/.config/xdg-desktop-portal/portals.conf" ]; then
     mkdir -p "${HOME}/.config/xdg-desktop-portal" 2>/dev/null || true
     cat > "${HOME}/.config/xdg-desktop-portal/portals.conf" << 'PORTALS_CONF'

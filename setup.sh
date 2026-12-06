@@ -892,11 +892,18 @@ if [ ! -f ~/.config/selkies/selkies.env ]; then
   if [ -f ~/.config/selkies/selkies.env.bak ]; then
     for var in PELORUS_PROVIDER PELORUS_ENDPOINT PELORUS_MODEL PELORUS_API_KEY CUSTOM_PORT CUSTOM_HTTPS_PORT XKB_DEFAULT_LAYOUT XKB_DEFAULT_MODEL LANG LC_ALL TITLE SELKIES_UI_TITLE; do
       old_val=$(grep "^${var}=" ~/.config/selkies/selkies.env.bak 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)
-      if [ -n "$old_val" ] && [ "$old_val" != '""' ] && [ -z "${!var:-}" ]; then
-        if { [ "$var" = "TITLE" ] || [ "$var" = "SELKIES_UI_TITLE" ]; } && { [ "$old_val" = "Selkies" ] || [ "$old_val" = '"Selkies"' ]; }; then
-          continue
+      if [ -n "$old_val" ] && [ "$old_val" != '""' ] && [ "$old_val" != "''" ] && [ -z "${!var:-}" ]; then
+        if [ "$var" = "TITLE" ] || [ "$var" = "SELKIES_UI_TITLE" ]; then
+          if [ "$old_val" = "Selkies" ] || [ "$old_val" = '"Selkies"' ] \
+             || [[ "$old_val" =~ ^\"?(Debian|Ubuntu)-[0-9.]+\ \((KDE|XFCE|Sway)\)\"?$ ]]; then
+            continue
+          fi
+          if ! [[ "$old_val" =~ ^\".*\"$ || "$old_val" =~ ^\'.*\'$ ]]; then
+            old_val="\"${old_val//\"/\\\"}\""
+          fi
         fi
-        sed -i "s|^${var}=.*|${var}=${old_val}|" ~/.config/selkies/selkies.env
+        old_val_sed=$(printf '%s' "$old_val" | sed 's/[&|\\]/\\&/g')
+        sed -i "s|^${var}=.*|${var}=${old_val_sed}|" ~/.config/selkies/selkies.env
       fi
     done
   fi
